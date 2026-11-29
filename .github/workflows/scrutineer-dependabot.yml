@@ -72,10 +72,11 @@ jobs:
     # - scrutineer.yml pinned to a SHA: don't ignore it; Dependabot bumps both
     #   pins in one PR.
     # Either way, whoever bumps or reviews the bump re-reads review.yml at the
-    # new SHA and re-verifies the "executes nothing" claim. Verified at this SHA
-    # (v1.7.0): one actions/checkout with persist-credentials:false and no ref,
-    # and one bash step that reads the diff through `gh api`. No build, install
-    # or test of PR content.
+    # new SHA and confirms the "executes nothing" claim still holds: one
+    # actions/checkout with persist-credentials:false and no ref, and one bash
+    # step that reads the diff through `gh api`. No build, install or test of PR
+    # content. Record that check in the bump PR, not here: the version is named
+    # only in the `# vX.Y.Z` comment on the `uses:` line, which Dependabot updates.
     uses: 'jonespr1/scrutineer/.github/workflows/review.yml@a53832fe300d7044b932cf4a51ca1d16747efb7a' # v1.7.0
     secrets:
       GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}'
