@@ -32,6 +32,16 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   silently; without `base64` or `iconv` the full-file context was silently empty). All of it is
   pinned by `tests/runner_test.sh`; `CI_RUNNER` is documented in the README.
 
+### CI
+- **The lint job no longer hangs on a big workflow script.** actionlint writes each `run:`
+  script into shellcheck's stdin pipe before starting shellcheck, so a script over the 64 KiB
+  pipe buffer blocks forever and the job dies at its timeout (seen with 1.7.7, reproduced with
+  1.7.12). `review.yml`'s main step was 65,451 bytes and the curl preflight above took it over.
+  actionlint now runs with `-shellcheck=`, and `tests/shellcheck_workflows.sh` does the same pass
+  from files: bash/sh steps only, `${{ }}` blanked, actionlint's exclusions plus SC2016. It
+  reports the same findings as actionlint did on main. Pinned by
+  `tests/shellcheck_workflows_test.sh`, mutation-tested. Repo CI only; no caller change.
+
 ## v1.8.1 (unreleased)
 
 ### Fixed

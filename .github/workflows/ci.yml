@@ -1,7 +1,7 @@
 # CI for scrutineer — the cross-vendor PR reviewer holds itself to the internal
 # standard. This repo is PowerShell + GitHub Actions (no npm), so instead of the
 # Node internal-ci caller it runs the checks that fit its content:
-#   secret-scan (gitleaks, full history) · actionlint · PSScriptAnalyzer.
+#   secret-scan (gitleaks, full history) · actionlint · shellcheck · PSScriptAnalyzer.
 #
 # Third-party actions are SHA-pinned. persist-credentials:false on checkout.
 # The weekly schedule is a belt-and-braces full-history secret sweep; the diff
@@ -84,6 +84,8 @@ jobs:
         run: bash tests/runner_test.sh
       - name: 'API keys stay off curl argv and off disk (piped headers, curl >= 7.55)'
         run: bash tests/key_argv_test.sh
+      - name: 'Workflow shellcheck pass (no 64 KiB actionlint hang)'
+        run: bash tests/shellcheck_workflows_test.sh
 
   lint:
     name: Lint · actionlint · PSScriptAnalyzer
@@ -94,19 +96,29 @@ jobs:
         with:
           persist-credentials: false
 
-      # actionlint — static checker for GitHub Actions workflow files. It runs
-      # shellcheck on embedded run: scripts. SC2016 (single-quoted $ won't
-      # expand) is an INFO-level false positive here: review.yml intentionally
-      # single-quotes $ inside jq filters and literal LLM-prompt text. Exclude
-      # just that one code; every other shellcheck finding still gates.
+      # actionlint — static checker for GitHub Actions workflow files. Its own
+      # shellcheck pass is OFF (-shellcheck=): actionlint writes each run: script
+      # into shellcheck's stdin pipe before starting it, so any script over the
+      # 64 KiB pipe buffer deadlocks the job until timeout (1.7.7 to 1.7.12), and
+      # review.yml's main step is over 64 KiB. The next step does that pass instead.
       # TODO: pin the release asset by SHA-256 once verified (as in internal-standards).
       - name: actionlint
-        env:
-          SHELLCHECK_OPTS: "--exclude=SC2016"
         run: |
           set -euo pipefail
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
-          ./actionlint -color
+          ./actionlint -color -shellcheck=
+
+      # shellcheck on every bash/sh run: script, the way actionlint would (same
+      # exclusions, ${{ }} blanked) but from files, so size cannot hang it.
+      # shellcheck and python3 + PyYAML are preinstalled on ubuntu-latest.
+      # SC2016 (single-quoted $ won't expand) is an INFO-level false positive
+      # here: review.yml intentionally single-quotes $ inside jq filters and
+      # literal LLM-prompt text. Exclude just that one code; every other
+      # shellcheck finding still gates.
+      - name: shellcheck (workflow run scripts)
+        env:
+          SHELLCHECK_OPTS: "--exclude=SC2016"
+        run: bash tests/shellcheck_workflows.sh
 
       # PSScriptAnalyzer — lint every .ps1 in the repo. Collect Error AND Warning
       # so Warnings stay VISIBLE in the log (for future tightening), but fail the
