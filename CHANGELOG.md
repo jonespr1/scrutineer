@@ -7,6 +7,19 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
 
 ## Unreleased
 
+### Security
+- **The API keys no longer appear on curl's command line, or on disk.** Gemini's key travelled in
+  the request URL (`?key=`) and OpenRouter's in a `-H` argument, so for the minutes a model call
+  runs, any user on the runner could read either from `ps` or `/proc/<pid>/cmdline`. Harmless on
+  an ephemeral GitHub-hosted runner; not on a self-hosted `CI_RUNNER`. Both keys now reach curl as
+  `-H @<(printf ...)`, a header read from a pipe built by a bash builtin, so nothing is written to
+  disk and nothing survives the call however it ends (a temp file was tried first and rejected in
+  review: a cancelled or killed run would leave the key behind for the next job). Gemini's key
+  moves to the `x-goog-api-key` header, so the URL carries none. The preflight now also fails
+  loudly on a curl older than 7.55, which cannot read `-H @file` and would otherwise turn every
+  review into a misleading auth error. No caller change. Pinned by `tests/key_argv_test.sh` on
+  the success and failure paths, mutation-tested.
+
 ### Added
 - **A consumer repo can run the review on its own runner.** The review job's `runs-on` is now
   `${{ (github.event.repository.private && vars.CI_RUNNER) || 'ubuntu-latest' }}`. A private
@@ -18,6 +31,16 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   the runner lacks `gh`, `jq`, `curl`, `base64` or `iconv` (without `jq` the de-dupe failed
   silently; without `base64` or `iconv` the full-file context was silently empty). All of it is
   pinned by `tests/runner_test.sh`; `CI_RUNNER` is documented in the README.
+
+### CI
+- **The lint job no longer hangs on a big workflow script.** actionlint writes each `run:`
+  script into shellcheck's stdin pipe before starting shellcheck, so a script over the 64 KiB
+  pipe buffer blocks forever and the job dies at its timeout (seen with 1.7.7, reproduced with
+  1.7.12). `review.yml`'s main step was 65,451 bytes and the curl preflight above took it over.
+  actionlint now runs with `-shellcheck=`, and `tests/shellcheck_workflows.sh` does the same pass
+  from files: bash/sh steps only, `${{ }}` blanked, actionlint's exclusions plus SC2016. It
+  reports the same findings as actionlint did on main. Pinned by
+  `tests/shellcheck_workflows_test.sh`, mutation-tested. Repo CI only; no caller change.
 
 ## v1.8.1 (unreleased)
 
