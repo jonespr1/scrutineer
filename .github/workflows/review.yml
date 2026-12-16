@@ -166,6 +166,17 @@ jobs:
           for tool in gh jq curl base64 iconv; do
             command -v "$tool" >/dev/null 2>&1 || { echo "::error::This runner has no '$tool', which Scrutineer needs. Install it on the runner, or unset CI_RUNNER to use ubuntu-latest."; exit 1; }
           done
+          # The API keys reach curl as `-H @<pipe>` (see "API keys reach curl" below), which curl
+          # reads from 7.55. An older curl sends the literal "@/dev/fd/63" as a header, so every
+          # review would fail as an auth error and send the owner to check a key that is fine.
+          # "major.minor[.patch]" -> exit 0 if it is 7.55 or later.
+          curl_ok() {
+            local maj="${1%%.*}" min="${1#*.}"; min="${min%%.*}"
+            case "$maj$min" in ''|*[!0-9]*) return 1 ;; esac
+            [ "$maj" -gt 7 ] || { [ "$maj" -eq 7 ] && [ "$min" -ge 55 ]; }
+          }
+          cv="$(curl --version 2>/dev/null | awk 'NR==1{print $2}')"
+          curl_ok "$cv" || { echo "::error::This runner's curl is ${cv:-unknown}; Scrutineer needs 7.55 or later (it reads the API keys from -H @file). Upgrade curl on the runner, or unset CI_RUNNER to use ubuntu-latest."; exit 1; }
 
           # Preflight: strip whitespace/newlines from the keys. A trailing newline pasted into a
           # Secret is a common cause of OpenRouter's "Missing Authentication header" (and a broken
@@ -630,20 +641,18 @@ jobs:
           fi
 
           # 5) Model callers. Each echoes the review text.
-          # API keys reach curl through a header FILE, never its argv. A running process's command
-          # line is readable by every other process on the machine (ps, /proc/<pid>/cmdline), and a
-          # model call holds it open for minutes. On an ephemeral GitHub-hosted runner nothing else
-          # is there to look; on a self-hosted CI_RUNNER other jobs and users may be. printf is a
-          # bash builtin, so writing the file puts the key in no argv either; mktemp creates it
-          # 0600. The caller deletes it as soon as curl returns. tests/key_argv_test.sh pins this.
-          auth_header_file() {
-            local f; f="$(mktemp)"
-            printf '%s\n' "$1" > "$f"
-            printf '%s' "$f"
-          }
+          # API keys reach curl as `-H @<(printf ...)`: a header read from a pipe, never from argv
+          # and never from a file. A running process's command line is readable by EVERY user on
+          # the machine (ps, /proc/<pid>/cmdline), and a model call holds it open for minutes - on
+          # a self-hosted CI_RUNNER other jobs and users can be there. A temp file was tried first
+          # and rejected in review: a cancelled run, OOM kill or runner shutdown skips its cleanup
+          # and leaves the key in /tmp for the next job, which runs as the same user. A pipe holds
+          # nothing once the call ends, however it ends. printf is a bash builtin, so building the
+          # header puts the key in no argv either. curl reads `-H @file` from 7.55 (2017); the
+          # preflight above checks for it. tests/key_argv_test.sh pins all of this.
 
           call_gemini() {
-            local model="$1" req resp text err http rc fr why pt ct hf timeout=240
+            local model="$1" req resp text err http rc fr why pt ct timeout=240
             if [ -z "${GEMINI_API_KEY:-}" ]; then printf '⚠️ GEMINI_API_KEY is not set for this repo.'; return; fi
             # Build the request and send it via stdin, never argv: PROMPT can be hundreds of KB, which
             # would blow the OS single-argument limit (~128KB) if passed to jq --arg or curl -d.
@@ -676,11 +685,9 @@ jobs:
               + (if ($gt | test("^-?[0-9]+$"))
                  then {generationConfig:{thinkingConfig:{thinkingBudget:($gt|tonumber)}}}
                  else {} end)')"
-            # The key goes in the x-goog-api-key header, not ?key= in the URL, so that it can travel
-            # in the header file with the URL left key-free (see auth_header_file).
-            hf="$(auth_header_file "x-goog-api-key: ${GEMINI_API_KEY}")"
-            rc=0; resp="$(printf '%s' "$req" | curl -sS -m "$timeout" -w '\n__HTTP__%{http_code}' "https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent" -H @"$hf" -H 'Content-Type: application/json' --data-binary @-)" || rc=$?
-            rm -f "$hf"
+            # The key goes in the x-goog-api-key header, not ?key= in the URL, so that it travels
+            # through the pipe with the URL left key-free (see "API keys reach curl" above).
+            rc=0; resp="$(printf '%s' "$req" | curl -sS -m "$timeout" -w '\n__HTTP__%{http_code}' "https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent" -H @<(printf '%s\n' "x-goog-api-key: ${GEMINI_API_KEY}") -H 'Content-Type: application/json' --data-binary @-)" || rc=$?
             http=""; case "$resp" in *__HTTP__*) http="${resp##*__HTTP__}"; resp="${resp%__HTTP__*}"; resp="${resp%$'\n'}";; esac
             text="$(printf '%s' "$resp" | jq -r '.candidates[0].content.parts[0].text // empty' 2>/dev/null)"
             # Hoisted out of the empty-content branch below: the truncation check needs it even when
@@ -782,7 +789,7 @@ jobs:
           }
 
           call_openrouter() {
-            local model="$1" req resp text err base prov sort http rc fr why pt ct cost host hf timeout=600 HOSTS IGN MP mp_re MT MT_DEFAULT DC
+            local model="$1" req resp text err base prov sort http rc fr why pt ct cost host timeout=600 HOSTS IGN MP mp_re MT MT_DEFAULT DC
             if [ -z "${OPENROUTER_API_KEY:-}" ]; then printf '⚠️ OPENROUTER_API_KEY is not set for this repo.'; return; fi
             sort="${OPENROUTER_SORT:-throughput}"
             # Data collection is DENIED by default (no provider may train on your code). A repo may set
@@ -859,9 +866,7 @@ jobs:
                      '{model:$m, messages:[{role:"user",content:.}], provider:$prov, usage:{include:true}}
                       + (if $mt == null then {} else {max_tokens:$mt} end)')"
             el0=$SECONDS
-            hf="$(auth_header_file "Authorization: Bearer ${OPENROUTER_API_KEY}")"
-            rc=0; resp="$(printf '%s' "$req" | curl -sS -m "$timeout" -w '\n__HTTP__%{http_code}' "https://openrouter.ai/api/v1/chat/completions" -H @"$hf" -H 'Content-Type: application/json' -H 'HTTP-Referer: https://github.com' -H 'X-Title: Scrutineer' --data-binary @-)" || rc=$?
-            rm -f "$hf"
+            rc=0; resp="$(printf '%s' "$req" | curl -sS -m "$timeout" -w '\n__HTTP__%{http_code}' "https://openrouter.ai/api/v1/chat/completions" -H @<(printf '%s\n' "Authorization: Bearer ${OPENROUTER_API_KEY}") -H 'Content-Type: application/json' -H 'HTTP-Referer: https://github.com' -H 'X-Title: Scrutineer' --data-binary @-)" || rc=$?
             el=$(( SECONDS - el0 )); [ "$el" -lt 1 ] && el=1
             http=""; case "$resp" in *__HTTP__*) http="${resp##*__HTTP__}"; resp="${resp%__HTTP__*}"; resp="${resp%$'\n'}";; esac
             text="$(printf '%s' "$resp" | jq -r '.choices[0].message.content // empty' 2>/dev/null)"

@@ -82,7 +82,7 @@ jobs:
         run: bash tests/fetch_diff_test.sh
       - name: 'Runner (runs-on variable and its ubuntu-latest fallback)'
         run: bash tests/runner_test.sh
-      - name: 'API keys stay off curl argv (header file, mode 600, deleted after)'
+      - name: 'API keys stay off curl argv and off disk (piped headers, curl >= 7.55)'
         run: bash tests/key_argv_test.sh
 
   lint:
