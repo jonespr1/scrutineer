@@ -7,6 +7,16 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
 
 ## Unreleased
 
+### Security
+- **The API keys no longer appear on curl's command line.** Gemini's key travelled in the request
+  URL (`?key=`) and OpenRouter's in a `-H` argument, so for the minutes a model call runs, any
+  other process on the runner could read either from `ps` or `/proc/<pid>/cmdline`. Harmless on an
+  ephemeral GitHub-hosted runner; not on a self-hosted `CI_RUNNER` shared with other jobs. Both
+  keys now reach curl through a header file (`curl -H @file`) written by a bash builtin, created
+  0600 by `mktemp` and deleted as soon as curl returns; Gemini's moves to the `x-goog-api-key`
+  header so the URL carries no key at all. No caller change. Pinned by `tests/key_argv_test.sh`,
+  mutation-tested against the old code, a key left in argv and a header file left behind.
+
 ### Added
 - **A consumer repo can run the review on its own runner.** The review job's `runs-on` is now
   `${{ (github.event.repository.private && vars.CI_RUNNER) || 'ubuntu-latest' }}`. A private

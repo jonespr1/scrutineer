@@ -630,8 +630,20 @@ jobs:
           fi
 
           # 5) Model callers. Each echoes the review text.
+          # API keys reach curl through a header FILE, never its argv. A running process's command
+          # line is readable by every other process on the machine (ps, /proc/<pid>/cmdline), and a
+          # model call holds it open for minutes. On an ephemeral GitHub-hosted runner nothing else
+          # is there to look; on a self-hosted CI_RUNNER other jobs and users may be. printf is a
+          # bash builtin, so writing the file puts the key in no argv either; mktemp creates it
+          # 0600. The caller deletes it as soon as curl returns. tests/key_argv_test.sh pins this.
+          auth_header_file() {
+            local f; f="$(mktemp)"
+            printf '%s\n' "$1" > "$f"
+            printf '%s' "$f"
+          }
+
           call_gemini() {
-            local model="$1" req resp text err http rc fr why pt ct timeout=240
+            local model="$1" req resp text err http rc fr why pt ct hf timeout=240
             if [ -z "${GEMINI_API_KEY:-}" ]; then printf '⚠️ GEMINI_API_KEY is not set for this repo.'; return; fi
             # Build the request and send it via stdin, never argv: PROMPT can be hundreds of KB, which
             # would blow the OS single-argument limit (~128KB) if passed to jq --arg or curl -d.
@@ -664,7 +676,11 @@ jobs:
               + (if ($gt | test("^-?[0-9]+$"))
                  then {generationConfig:{thinkingConfig:{thinkingBudget:($gt|tonumber)}}}
                  else {} end)')"
-            rc=0; resp="$(printf '%s' "$req" | curl -sS -m "$timeout" -w '\n__HTTP__%{http_code}' "https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}" -H 'Content-Type: application/json' --data-binary @-)" || rc=$?
+            # The key goes in the x-goog-api-key header, not ?key= in the URL, so that it can travel
+            # in the header file with the URL left key-free (see auth_header_file).
+            hf="$(auth_header_file "x-goog-api-key: ${GEMINI_API_KEY}")"
+            rc=0; resp="$(printf '%s' "$req" | curl -sS -m "$timeout" -w '\n__HTTP__%{http_code}' "https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent" -H @"$hf" -H 'Content-Type: application/json' --data-binary @-)" || rc=$?
+            rm -f "$hf"
             http=""; case "$resp" in *__HTTP__*) http="${resp##*__HTTP__}"; resp="${resp%__HTTP__*}"; resp="${resp%$'\n'}";; esac
             text="$(printf '%s' "$resp" | jq -r '.candidates[0].content.parts[0].text // empty' 2>/dev/null)"
             # Hoisted out of the empty-content branch below: the truncation check needs it even when
@@ -766,7 +782,7 @@ jobs:
           }
 
           call_openrouter() {
-            local model="$1" req resp text err base prov sort http rc fr why pt ct cost host timeout=600 HOSTS IGN MP mp_re MT MT_DEFAULT DC
+            local model="$1" req resp text err base prov sort http rc fr why pt ct cost host hf timeout=600 HOSTS IGN MP mp_re MT MT_DEFAULT DC
             if [ -z "${OPENROUTER_API_KEY:-}" ]; then printf '⚠️ OPENROUTER_API_KEY is not set for this repo.'; return; fi
             sort="${OPENROUTER_SORT:-throughput}"
             # Data collection is DENIED by default (no provider may train on your code). A repo may set
@@ -843,7 +859,9 @@ jobs:
                      '{model:$m, messages:[{role:"user",content:.}], provider:$prov, usage:{include:true}}
                       + (if $mt == null then {} else {max_tokens:$mt} end)')"
             el0=$SECONDS
-            rc=0; resp="$(printf '%s' "$req" | curl -sS -m "$timeout" -w '\n__HTTP__%{http_code}' "https://openrouter.ai/api/v1/chat/completions" -H "Authorization: Bearer ${OPENROUTER_API_KEY}" -H 'Content-Type: application/json' -H 'HTTP-Referer: https://github.com' -H 'X-Title: Scrutineer' --data-binary @-)" || rc=$?
+            hf="$(auth_header_file "Authorization: Bearer ${OPENROUTER_API_KEY}")"
+            rc=0; resp="$(printf '%s' "$req" | curl -sS -m "$timeout" -w '\n__HTTP__%{http_code}' "https://openrouter.ai/api/v1/chat/completions" -H @"$hf" -H 'Content-Type: application/json' -H 'HTTP-Referer: https://github.com' -H 'X-Title: Scrutineer' --data-binary @-)" || rc=$?
+            rm -f "$hf"
             el=$(( SECONDS - el0 )); [ "$el" -lt 1 ] && el=1
             http=""; case "$resp" in *__HTTP__*) http="${resp##*__HTTP__}"; resp="${resp%__HTTP__*}"; resp="${resp%$'\n'}";; esac
             text="$(printf '%s' "$resp" | jq -r '.choices[0].message.content // empty' 2>/dev/null)"

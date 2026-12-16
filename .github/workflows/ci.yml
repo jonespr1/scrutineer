@@ -82,6 +82,8 @@ jobs:
         run: bash tests/fetch_diff_test.sh
       - name: 'Runner (runs-on variable and its ubuntu-latest fallback)'
         run: bash tests/runner_test.sh
+      - name: 'API keys stay off curl argv (header file, mode 600, deleted after)'
+        run: bash tests/key_argv_test.sh
 
   lint:
     name: Lint · actionlint · PSScriptAnalyzer
