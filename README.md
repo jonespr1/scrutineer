@@ -183,9 +183,9 @@ By default (see the caller workflow):
   **Bot-authored PRs are skipped.** GitHub gives a Dependabot-triggered `pull_request` run no
   Actions secrets, so a review from this caller could not call a model. Comment `@review` to review
   one on demand. To review every Dependabot PR automatically, add a second caller on
-  `pull_request_target`, as this repo does in
-  [`scrutineer-dependabot.yml`](.github/workflows/scrutineer-dependabot.yml); read the safety notes
-  in that file first.
+  `pull_request_target`: copy
+  [`scrutineer-dependabot.yml`](.github/workflows/scrutineer-dependabot.yml), and read the safety
+  notes in that file first.
 - **On demand** by commenting on the PR, and you can choose which reviewer(s) run:
 
   | Comment | Runs |
