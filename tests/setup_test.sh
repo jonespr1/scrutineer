@@ -25,6 +25,9 @@ run() { # FAIL_ON -> sets $out, $rc and $TMP/calls
   : > "$TMP/calls"
   out="$(PATH="$TMP:$PATH" CALLS="$TMP/calls" FAIL_ON="$1" GEMINI_API_KEY=gm-SECRET OPENROUTER_API_KEY=or-SECRET \
     pwsh -NoLogo -NoProfile -File "$HERE/../setup.ps1" -Repos o/r -Reviewers 'gemini,z-ai/glm' 2>&1)"; rc=$?
+  # PowerShell colours an error and wraps it at the terminal width, which splits the text at a
+  # different place on each machine. Undo both, so a check can look for a phrase.
+  out="$(sed -E 's/\x1b\[[0-9;]*m//g; s/^ +\| //' <<<"$out" | tr -s '\n ' ' ')"
 }
 fails=0
 expect() { if eval "$2"; then printf 'ok    %s\n' "$1"; else printf 'FAIL  %s\n%s\n' "$1" "$out"; fails=1; fi; }
