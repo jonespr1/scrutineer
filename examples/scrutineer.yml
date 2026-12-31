@@ -18,7 +18,7 @@ jobs:
     # Run on PR open/reopen - but skip bot-authored PRs. GitHub gives a Dependabot-triggered
     # pull_request run no Actions secrets, so a review from here could not call a model. To
     # review a Dependabot PR, comment "@review", or review them all with a second caller on
-    # pull_request_target (see .github/workflows/scrutineer-dependabot.yml in jonespr1/scrutineer).
+    # pull_request_target (see examples/scrutineer-dependabot.yml in jonespr1/scrutineer).
     #
     # THIS FILE SHOULD NEVER NEED CHANGING AGAIN. That is deliberate, and it was learned the hard
     # way: the precise "@review" matcher used to live in this expression, and moving one delimiter

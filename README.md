@@ -190,8 +190,9 @@ By default (see the caller workflow):
   Actions secrets, so a review from this caller could not call a model. Comment `@review` to review
   one on demand. To review every Dependabot PR automatically, add a second caller on
   `pull_request_target`: copy
-  [`scrutineer-dependabot.yml`](.github/workflows/scrutineer-dependabot.yml), and read the safety
-  notes in that file first.
+  [`examples/scrutineer-dependabot.yml`](examples/scrutineer-dependabot.yml), and read the safety
+  notes in that file first. Use it in a **private** repo: since December 2026 GitHub blocks that
+  trigger by default in public repos, and the run ends in `startup_failure`.
 - **On demand** by commenting on the PR, and you can choose which reviewer(s) run:
 
   | Comment | Runs |

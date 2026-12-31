@@ -30,12 +30,16 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   `OPENROUTER_MAXPRICE` (it is `3,10`), and left out `DIFF_EXCLUDE`, `GEMINI_THINKING`,
   `OPENROUTER_IGNORE`, `OPENROUTER_MAXTOKENS` and `OPENROUTER_DATA_COLLECTION`. It also said that runs
   are never cancelled; GitHub does cancel an older run that is still waiting.
+- The caller's comments and the README give the true reason that Dependabot PRs are skipped: GitHub
+  gives those runs no Actions secrets.
 - The headings in this file now name the release that shipped each entry.
 
 ### Repo only
 - The benchmark keeps its API keys off curl's command line, as `review.yml` does since v1.10.1, and
   its job limit is long enough for a full run.
-- This repo's Dependabot caller moves from v1.7.0 to v1.10.1.
+- The Dependabot caller moves to `examples/scrutineer-dependabot.yml`, pinned to v1.10.1. It could not
+  run here: GitHub now blocks `pull_request_target` by default in public repos, so every run since
+  mid-December ended in `startup_failure`. Copies in private repos are not affected (#45).
 
 ## v1.10.1 (2026-12-16)
 
