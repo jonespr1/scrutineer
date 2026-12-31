@@ -180,9 +180,12 @@ few dollars a month at most.
 
 By default (see the caller workflow):
 - **Automatic** review when a PR is **opened** or **reopened** (runs all configured reviewers).
-  **Bot-authored PRs (e.g. Dependabot) are skipped** - a full AI review of a routine dependency
-  bump rarely earns its cost, and you can still review one on demand with `@review`. To review bot
-  PRs automatically too, drop the `github.event.pull_request.user.type != 'Bot'` clause from the caller.
+  **Bot-authored PRs are skipped.** GitHub gives a Dependabot-triggered `pull_request` run no
+  Actions secrets, so a review from this caller could not call a model. Comment `@review` to review
+  one on demand. To review every Dependabot PR automatically, add a second caller on
+  `pull_request_target`, as this repo does in
+  [`scrutineer-dependabot.yml`](.github/workflows/scrutineer-dependabot.yml); read the safety notes
+  in that file first.
 - **On demand** by commenting on the PR, and you can choose which reviewer(s) run:
 
   | Comment | Runs |
@@ -290,7 +293,7 @@ To be notified of new versions, **Watch → Custom → Releases** on this repo, 
 [CHANGELOG](CHANGELOG.md). If you prefer to pin an exact version for reproducibility, reference a
 release tag (for example `@v1.1.0`) or a full commit SHA instead of `@v1`, and let Dependabot
 (the `github-actions` ecosystem) open update PRs when a newer version is published. Those Dependabot
-PRs are **not** auto-reviewed (see the bot-skip rule under [Triggers and commands](#triggers-and-commands)) -
+PRs are **not** auto-reviewed by the standard caller (see the bot-skip rule under [Triggers and commands](#triggers-and-commands)) -
 comment `@review` on one if you want Scrutineer to look it over.
 
 ## Example review
