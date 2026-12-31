@@ -17,7 +17,7 @@
     "match": "pattern AND (line-in-window OR filename-mentioned)"
   },
   "models": [
-    { "id": "gemini-pro",        "name": "Gemini Pro (direct)",        "spec": "gemini:gemini-pro-latest",        "provider": "gemini",     "verify": false, "note": "Current production default; the £30 baseline. Cost estimated from token usage." },
+    { "id": "gemini-pro",        "name": "Gemini Pro (direct)",        "spec": "gemini:gemini-pro-latest",        "provider": "gemini",     "verify": false, "note": "The £30 baseline; Flash is the production default. Cost estimated from token usage." },
     { "id": "gemini-flash",      "name": "Gemini Flash (direct)",      "spec": "gemini:gemini-flash-latest",      "provider": "gemini",     "verify": false, "note": "Cheap direct baseline." },
     { "id": "gemini-flash-high", "name": "Gemini Flash + thinking",    "spec": "gemini:gemini-flash-latest",      "provider": "gemini",     "verify": false, "thinking": -1, "note": "The incumbent WITH a dynamic thinking budget. Scrutineer has never sent reasoning config to Gemini, so every review to date ran at the model default - this row exists to ask whether that is a lever worth pulling, independently of any model change." },
     { "id": "gemini-3.7-flash",  "name": "Gemini 3.7 Flash (direct)",  "spec": "gemini:gemini-3.7-flash",         "provider": "gemini",     "verify": false, "note": "Launched Aug 2026. Verified working on the v1beta generateContent endpoint (scrutineer PR #20), so no review.yml change is needed to adopt it. Introductory pricing $0.75/$3.75 per 1M until 2026-12-31, then $1.50/$7.50." },

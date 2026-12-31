@@ -95,8 +95,10 @@ on:
       OPENROUTER_API_KEY:
         required: false
 
-# Serialise runs for one PR (so the de-dupe check below can't race) but NEVER cancel one:
-# a cancelled run reads as "it didn't run" in the checks UI. A redundant trigger runs, finds the
+# Serialise runs for one PR (so the de-dupe check below can't race) and never cancel a RUNNING one:
+# a cancelled run reads as "it didn't run" in the checks UI. GitHub keeps only one run WAITING per
+# group, though: a third trigger replaces the second, which then does show as cancelled (release.yml
+# relies on the same rule). A redundant trigger runs, finds the
 # commit already reviewed, and exits 0 (green) - that is the common case, not a guarantee: a
 # genuine GitHub API failure (the diff fetch, or resolving HEAD_SHA) still exits 1 red, by design
 # - see "fail loudly" throughout this file.
@@ -216,7 +218,10 @@ jobs:
           # command rather than developer activity. They have drifted twice, in opposite
           # directions - once silently skipping a requested round, once silently spending one.
           is_review_command() {
-            printf '%s' "${1:-}" | grep -qiE '^@review([[:space:],:.!?;]|$)'
+            # A here-string, not `printf | grep -q`: grep -q exits at the first match, and with more
+            # than a pipe's worth (64 KiB) still to write, printf then dies of SIGPIPE. Under pipefail
+            # that reads as "no match", so a long comment's command would be silently ignored.
+            grep -qiE '^@review([[:space:],:.!?;]|$)' <<<"${1:-}"
           }
 
           # On issue_comment the caller has only prefiltered, so apply the real rule before
@@ -283,8 +288,10 @@ jobs:
           # (some Jenkins/CircleCI webhooks) report "none", which the prompt treats as "no signal".
           CI_STATE="none"
           if [ -n "${HEAD_SHA:-}" ]; then
-            CI_STATE="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate 2>/dev/null | jq -sr '
-              [.[] | (.check_runs // [])[]] as $r
+            # This run's own check is on the same commit on pull_request events, and it is always in
+            # progress here. Counted, it would turn every "passing" and "none" into "pending".
+            CI_STATE="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate 2>/dev/null | jq -sr --arg own "/actions/runs/${GITHUB_RUN_ID:-none}/" '
+              [.[] | (.check_runs // [])[] | select((.details_url // "") | contains($own) | not)] as $r
               | if ($r|length) == 0 then "none"
                 elif ($r|map(select(.conclusion=="failure" or .conclusion=="timed_out" or .conclusion=="cancelled"))|length) > 0 then "failing"
                 elif ($r|map(select(.status!="completed"))|length) > 0 then "pending"
@@ -489,7 +496,8 @@ jobs:
           # context limit - the default comfortably fits every changed file in a normal PR. Set the
           # CONTEXT_BUDGET repo Variable to raise or lower it.
           CONTEXT_BUDGET="${CONTEXT_BUDGET:-600000}"
-          [[ "$CONTEXT_BUDGET" =~ ^[0-9]+$ ]] || CONTEXT_BUDGET=600000   # ignore a non-numeric override
+          [[ "$CONTEXT_BUDGET" =~ ^[0-9]{1,15}$ ]] || CONTEXT_BUDGET=600000   # ignore a malformed override
+          CONTEXT_BUDGET=$((10#$CONTEXT_BUDGET))   # base 10, as for MAX above: cap_advice() does arithmetic on it
           FILES_CTX=""; used=0
           CHANGED_JSON="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/files" --paginate 2>/dev/null | jq -s 'add // []' 2>/dev/null || echo '[]')"
           mapfile -t CHANGED < <(printf '%s' "$CHANGED_JSON" | jq -r 'sort_by(-.changes)[] | select(.status != "removed") | .filename' 2>/dev/null || true)
@@ -689,7 +697,9 @@ jobs:
             # through the pipe with the URL left key-free (see "API keys reach curl" above).
             rc=0; resp="$(printf '%s' "$req" | curl -sS -m "$timeout" -w '\n__HTTP__%{http_code}' "https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent" -H @<(printf '%s\n' "x-goog-api-key: ${GEMINI_API_KEY}") -H 'Content-Type: application/json' --data-binary @-)" || rc=$?
             http=""; case "$resp" in *__HTTP__*) http="${resp##*__HTTP__}"; resp="${resp%__HTTP__*}"; resp="${resp%$'\n'}";; esac
-            text="$(printf '%s' "$resp" | jq -r '.candidates[0].content.parts[0].text // empty' 2>/dev/null)"
+            # Join every text part: a reply can arrive in several, and reading only the first would post
+            # part of a review as if it were all of it. "thought" parts are reasoning, not review.
+            text="$(printf '%s' "$resp" | jq -r '[.candidates[0].content.parts[]? | select(.thought != true) | .text // empty] | join("")' 2>/dev/null)"
             # Hoisted out of the empty-content branch below: the truncation check needs it even when
             # content IS present, which is the whole point of the MAX_TOKENS branch at the end.
             fr="$(printf '%s' "$resp" | jq -r '.candidates[0].finishReason // .promptFeedback.blockReason // empty' 2>/dev/null)"
@@ -882,7 +892,9 @@ jobs:
             # untouched - stripping "everything up to the last closing tag" unconditionally would
             # eat the real review above it.
             if [[ "$text" =~ ^[[:space:]]*\<[A-Za-z0-9_]*:?think\> ]]; then
-              if printf '%s' "$text" | grep -q '</[A-Za-z0-9_:]*think>'; then
+              # A here-string for the same reason as is_review_command(): through a pipe, a reply over
+              # 64 KiB (long reasoning, then the review) looked unclosed and the whole review was lost.
+              if grep -q '</[A-Za-z0-9_:]*think>' <<<"$text"; then
                 text="$(printf '%s' "$text" | jq -Rsr 'gsub("(?s)^.*</[A-Za-z0-9_:]*think>\\s*"; "")' 2>/dev/null)"
               else
                 # Opening tag with no closing tag: cut off mid-thought, so there is no review
@@ -1090,7 +1102,9 @@ jobs:
           #      <keyword>               -> reviewers whose model id contains <keyword> (case-insensitive)
           #    An unmatched keyword falls back to running all (never a silent no-op).
           #    On PR-open events COMMENT_BODY is empty, so all configured reviewers run.
-          FILTER="$(printf '%s' "${COMMENT_BODY:-}" | grep -ioE '@review[[:space:]]+[[:alnum:]:_./-]+' | head -1 | sed -E 's/^@review[[:space:]]+//I' | tr '[:upper:]' '[:lower:]' || true)"
+          #    Anchored to the line start like is_review_command(): a mention earlier in the comment
+          #    ("I ran @review glm before") is not the command and must not narrow the round.
+          FILTER="$(printf '%s' "${COMMENT_BODY:-}" | grep -ioE '^@review[[:space:]]+[[:alnum:]:_./-]+' | head -1 | sed -E 's/^@review[[:space:]]+//I' | tr '[:upper:]' '[:lower:]' || true)"
           case "$FILTER" in all|both|everyone) FILTER="" ;; esac
 
           IFS=',' read -ra SLOTS <<< "${REVIEWERS:-gemini, z-ai/glm-5.3-flash, minimax/minimax-m3}"
@@ -1139,5 +1153,12 @@ jobs:
           # Run the selected slots in PARALLEL; wall-clock is the slowest single model, not the sum.
           pids=()
           for spec in "${SELECTED[@]}"; do run_slot "$spec" & pids+=("$!"); done
-          for p in "${pids[@]}"; do wait "$p" || true; done
+          # A model failure is posted as a notice and is not a failure here. What does fail a slot is
+          # being unable to post at all: a review was paid for and nobody will see it, so go red.
+          lost=""
+          for i in "${!pids[@]}"; do wait "${pids[$i]}" || lost="${lost:+$lost, }${SELECTED[$i]}"; done
+          if [ -n "$lost" ]; then
+            echo "::error::Could not post the review from: ${lost}. The reason is in the log above. Comment @review to run it again."
+            exit 1
+          fi
           echo "Done."

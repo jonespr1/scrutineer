@@ -14,7 +14,8 @@
 #   gemini:<model>          -> Google Gemini API direct
 #   <openrouter-model-id>   -> via OpenRouter (e.g. z-ai/glm-5.2)
 #
-# The call logic mirrors .github/workflows/review.yml so benchmark numbers reflect real behaviour.
+# The call logic follows .github/workflows/review.yml, with temperature 0 and its own defaults for
+# host sort, price ceiling and quantisation. The keys reach curl through a pipe, never argv, as there.
 # Cost: OpenRouter returns native USD cost inline (usage.include); direct Gemini has no cost field,
 # so cost is left null here and estimated by score.py from a documented per-model price map.
 set -uo pipefail
@@ -56,11 +57,11 @@ call_gemini() {
           else {} end))}')"
   start="$(now_ms)"
   rc=0; resp="$(printf '%s' "$req" | curl -sS -m 240 -w '\n__HTTP__%{http_code}' \
-    "https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}" \
-    -H 'Content-Type: application/json' --data-binary @-)" || rc=$?
+    "https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent" \
+    -H @<(printf '%s\n' "x-goog-api-key: ${GEMINI_API_KEY}") -H 'Content-Type: application/json' --data-binary @-)" || rc=$?
   end="$(now_ms)"; lat=$(( end - start ))
   http=""; case "$resp" in *__HTTP__*) http="${resp##*__HTTP__}"; resp="${resp%__HTTP__*}"; resp="${resp%$'\n'}";; esac
-  text="$(printf '%s' "$resp" | jq -r '.candidates[0].content.parts[0].text // empty' 2>/dev/null)"
+  text="$(printf '%s' "$resp" | jq -r '[.candidates[0].content.parts[]? | select(.thought != true) | .text // empty] | join("")' 2>/dev/null)"
   pt="$(printf '%s' "$resp" | jq -r '.usageMetadata.promptTokenCount // 0' 2>/dev/null)"
   # Thinking tokens are BILLED AT THE OUTPUT RATE but are reported separately from
   # candidatesTokenCount, so counting only candidates understates the cost of exactly the rows that
@@ -101,7 +102,7 @@ call_openrouter() {
   start="$(now_ms)"
   rc=0; resp="$(printf '%s' "$req" | curl -sS -m 300 -w '\n__HTTP__%{http_code}' \
     "https://openrouter.ai/api/v1/chat/completions" \
-    -H "Authorization: Bearer ${OPENROUTER_API_KEY}" -H 'Content-Type: application/json' \
+    -H @<(printf '%s\n' "Authorization: Bearer ${OPENROUTER_API_KEY}") -H 'Content-Type: application/json' \
     -H 'HTTP-Referer: https://github.com' -H 'X-Title: Scrutineer-Benchmark' --data-binary @-)" || rc=$?
   end="$(now_ms)"; lat=$(( end - start ))
   http=""; case "$resp" in *__HTTP__*) http="${resp##*__HTTP__}"; resp="${resp%__HTTP__*}"; resp="${resp%$'\n'}";; esac
@@ -123,6 +124,6 @@ call_openrouter() {
 
 case "$SPEC" in
   gemini:*) call_gemini "${SPEC#gemini:}" ;;
-  gemini)   call_gemini "gemini-pro-latest" ;;
+  gemini)   call_gemini "gemini-flash-latest" ;;   # as a bare slot in review.yml
   *)        call_openrouter "$SPEC" ;;
 esac

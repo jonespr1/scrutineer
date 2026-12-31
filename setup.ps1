@@ -97,7 +97,19 @@ function Read-Secret {
   $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
   try { [Runtime.InteropServices.Marshal]::PtrToStringAuto($b) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
 }
-function Set-RepoVar    { param($Repo,$Name,$Value) gh variable set $Name --repo $Repo --body $Value *> $null }
+# Both setters stop on failure. Discarding gh's exit code would print "set" for a key that was never
+# stored (no admin rights, a mistyped repo), and the first sign would be a review that never comes.
+function Set-RepoVar {
+  param($Repo,$Name,$Value)
+  $out = gh variable set $Name --repo $Repo --body $Value 2>&1
+  if ($LASTEXITCODE -ne 0) { throw "Failed setting variable $Name on $Repo`n$($out | Out-String)" }
+}
+function Set-RepoSecret {
+  param($Repo,$Name,$Value)
+  $out = $Value | gh secret set $Name --repo $Repo 2>&1
+  if ($LASTEXITCODE -ne 0) { throw "Failed setting secret $Name on $Repo`n$($out | Out-String)" }
+  Write-Host "    $Name set" -ForegroundColor Green
+}
 function Remove-RepoVar { param($Repo,$Name) gh variable delete $Name --repo $Repo *> $null }  # no-op, and silent, if $Name was never set - that is the correct end state either way
 function Get-RepoVar {
   param($Repo,$Name)
@@ -172,8 +184,8 @@ foreach ($repo in $Repos) {
   $repo = $repo.Trim(); if (-not $repo) { continue }
   $revLabel = if ($inheritReviewers) { 'inherit default panel' } else { $Reviewers }
   Write-Host "==> Onboarding $repo  [REVIEWERS=$revLabel]" -ForegroundColor Cyan
-  if ($geminiKey) { $geminiKey | gh secret set GEMINI_API_KEY     --repo $repo *> $null; Write-Host '    GEMINI_API_KEY set' -ForegroundColor Green }
-  if ($orKey)     { $orKey     | gh secret set OPENROUTER_API_KEY --repo $repo *> $null; Write-Host '    OPENROUTER_API_KEY set' -ForegroundColor Green }
+  if ($geminiKey) { Set-RepoSecret $repo 'GEMINI_API_KEY' $geminiKey }
+  if ($orKey)     { Set-RepoSecret $repo 'OPENROUTER_API_KEY' $orKey }
   if ($inheritReviewers) {
     # Warn at the point of impact, not just in the docstring: a repo onboarded before this
     # script changed its default was very likely pinned to 'gemini', and re-running with no

@@ -91,6 +91,35 @@ run call_gemini gemini-flash-latest 200
 expect 'call_gemini: the URL carries no key' \
   '! grep "^https://generativelanguage" "$TMP/argv.txt" | grep -qiE "key|$GKEY"'
 
+# --- The benchmark makes the same calls -----------------------------------------------------------
+# Run whole, with a stub curl first on PATH that records its argv and its "-H @source" headers.
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/curl" <<'C'
+#!/usr/bin/env bash
+prev=""
+for a in "$@"; do
+  printf '%s\n' "$a" >> "$REC/argv.txt"
+  if [ "$prev" = "-H" ]; then case "$a" in @*) cat "${a#@}" >> "$REC/headers.txt" ;; esac; fi
+  prev="$a"
+done
+case "$*" in *--data-binary*) cat >/dev/null ;; esac
+printf '{}\n__HTTP__200'
+C
+chmod +x "$TMP/bin/curl"; echo hello > "$TMP/prompt"
+for c in "gemini:gemini-flash-latest $GKEY x-goog-api-key: $GKEY" "z-ai/glm-5.2 $OKEY Authorization: Bearer $OKEY"; do
+  read -r spec key hdr <<<"$c"
+  : > "$TMP/argv.txt"; : > "$TMP/headers.txt"
+  PATH="$TMP/bin:$PATH" REC="$TMP" GEMINI_API_KEY="$GKEY" OPENROUTER_API_KEY="$OKEY" \
+    bash "$HERE/../benchmark/lib/call_model.sh" "$spec" "$TMP/prompt" >/dev/null 2>&1
+  expect "benchmark $spec: the key is not in curl's argv" '[ -s "$TMP/argv.txt" ] && ! grep -qF "$key" "$TMP/argv.txt"'
+  expect "benchmark $spec: the key is sent as a header"   'grep -qxF "$hdr" "$TMP/headers.txt"'
+done
+: > "$TMP/argv.txt"; : > "$TMP/headers.txt"
+cp -r "$HERE/../benchmark" "$TMP/bench"   # run.sh writes its results next to itself
+PATH="$TMP/bin:$PATH" REC="$TMP" OPENROUTER_API_KEY="$OKEY" bash "$TMP/bench/run.sh" t --only none >/dev/null 2>&1
+expect "benchmark run.sh: the key is not in curl's argv" '[ -s "$TMP/argv.txt" ] && ! grep -qF "$OKEY" "$TMP/argv.txt"'
+expect "benchmark run.sh: the key is sent as a header"   'grep -qxF "Authorization: Bearer $OKEY" "$TMP/headers.txt"'
+
 curl_ok_t() { bash -c "$SRC"$'\n''curl_ok "$1"' _ "$1"; }
 # --- curl_ok: the preflight's version gate (-H @file needs curl 7.55) ---------------------------
 for v in 7.55.0 7.88.1 8.5.0 10.0.0; do expect "curl_ok accepts $v" "curl_ok_t '$v'"; done

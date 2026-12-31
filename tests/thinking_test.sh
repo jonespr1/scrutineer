@@ -91,5 +91,20 @@ for v in '' -1 0 high 1.5 -abc '  512  '; do
   check "prompt survives input '$v'" '.contents[0].parts[0].text' '"review this"' "$v"
 done
 
+# --- The reply: every text part, and no reasoning ---------------------------------------------------
+# A reply can hold several parts. Reading only the first posted part of a review as if it were whole.
+reply() { # parts JSON -> the text call_gemini returns
+  PARTS="$1" bash -c '
+    PROMPT="review this"; GEMINI_API_KEY="test-key"; SLOT_META=""
+    curl() { cat >/dev/null; printf "{\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":%s}}]}\n__HTTP__200" "$PARTS"; }
+    '"$SRC"'
+    call_gemini "gemini-flash-latest"' 2>/dev/null
+}
+is() { if [ "$2" = "$3" ]; then printf 'ok    %s\n' "$1"; else printf 'FAIL  %s\n        got=%s\n        want=%s\n' "$1" "$2" "$3"; fails=1; fi; }
+is 'a one-part reply is returned as is' "$(reply '[{"text":"whole"}]')" 'whole'
+is 'every text part is joined'          "$(reply '[{"text":"first, "},{"text":"second"}]')" 'first, second'
+is 'a thought part is left out'         "$(reply '[{"text":"hmm","thought":true},{"text":"review"}]')" 'review'
+case "$(reply '[]')" in *'finishReason=STOP'*) echo 'ok    an empty reply reports its cause' ;; *) echo 'FAIL  an empty reply reports its cause'; fails=1 ;; esac
+
 [ "$fails" -eq 0 ] && echo "All thinking tests passed." || echo "Some thinking tests FAILED." >&2
 exit "$fails"

@@ -35,9 +35,9 @@ benchmark/run.sh <id> --only glm-5.2,gemini-3-flash   # a subset
 | Path | Purpose |
 |---|---|
 | `manifest.json` | Ground truth: the model list, the fixtures, and every planted bug with its line anchor + detection regexes |
-| `fixtures/` | The code under review. Four buggy files + one clean control (`string_utils.js`) |
-| `lib/call_model.sh` | Calls one model (Gemini-direct or OpenRouter), mirroring `review.yml`; captures cost/latency/tokens |
-| `lib/prompt_instructions.txt` | The review prompt — kept identical to `review.yml` so results reflect real behaviour |
+| `fixtures/` | The code under review. Files with planted bugs, plus a clean control (`string_utils.js`) |
+| `lib/call_model.sh` | Calls one model (Gemini-direct or OpenRouter), following `review.yml`; captures cost/latency/tokens |
+| `lib/prompt_instructions.txt` | The review prompt. An **older copy** of the one in `review.yml`: it lacks the later no-style, verdict, missing-file and CI-status rules, so results measure bug-finding, not the current prompt |
 | `run.sh` | Runs every model × fixture, saves raw JSON output |
 | `score.py` | Scores raw output vs `manifest.json`; writes `scorecard.json`, per-run and rolled-up `RESULTS.md` |
 | `results/` | Committed run outputs |
