@@ -35,7 +35,7 @@ echo "Run: $RUN_ID  ->  $OUT"
 # --- Resolve OpenRouter slugs (best-effort; skips validation if the API is unreachable) ---
 AVAILABLE=""
 if [ -n "${OPENROUTER_API_KEY:-}" ]; then
-  AVAILABLE="$(curl -sS -m 30 https://openrouter.ai/api/v1/models -H "Authorization: Bearer ${OPENROUTER_API_KEY}" \
+  AVAILABLE="$(curl -sS -m 30 https://openrouter.ai/api/v1/models -H @<(printf '%s\n' "Authorization: Bearer ${OPENROUTER_API_KEY}") \
     | jq -r '.data[].id' 2>/dev/null || true)"
 fi
 slug_ok() { # slug -> 0 if present (or if we couldn't fetch the list at all)

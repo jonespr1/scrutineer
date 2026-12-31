@@ -23,11 +23,12 @@ this:
 > 1. Ask me which model(s) I want to review with (Gemini, GLM 5.3 Flash, or both), and get any API
 >    keys you need from me.
 > 2. Add my key(s) as GitHub repository secrets.
-> 3. Add the caller workflow and set the `REVIEWERS` configuration variable.
+> 3. Add the caller workflow. Set the `REVIEWERS` configuration variable only if I do not want the
+>    default panel.
 > 4. Open a small test pull request and confirm a review is posted, then clean it up.
 
 The assistant will read this README, walk you through getting a (free-to-create) API key, add
-the two small files, and verify it works. Everything it needs is documented below.
+the one small file, and verify it works. Everything it needs is documented below.
 
 ---
 
@@ -90,7 +91,7 @@ that panel and follows it as the default moves.
 | Two models, one account | `google/gemini-2.5-flash, z-ai/glm-5.3-flash` | `OPENROUTER_API_KEY` |
 | GLM only | `z-ai/glm-5.3-flash` | `OPENROUTER_API_KEY` |
 
-Two slots means two independent reviews posted on the PR. Each can be any model; different
+Each slot posts its own independent review on the PR, and can be any model; different
 training lineages catch different issues.
 
 ---
@@ -104,13 +105,18 @@ unless noted.
 |---|---|---|
 | `REVIEWERS` | *(unset — the three-slot panel)* | Reviewer slots (see above). Unset inherits `gemini, z-ai/glm-5.3-flash, minimax/minimax-m3` |
 | `GEMINI_MODEL` | `gemini-flash-latest` | Model for a bare `gemini` slot. Flash is the default: it partners the GLM and MiniMax slots in the default panel, where breadth comes from having three readings rather than one expensive one. Set `gemini-pro-latest` for materially fewer false positives at ~2-3x the cost. Use a `*-latest` alias to avoid retired-model errors |
+| `GEMINI_THINKING` | *(unset)* | Thinking budget in tokens for Gemini slots; `-1` lets the model decide. Unset leaves the model's own default, which already thinks |
 | `OPENROUTER_HOSTS` | *(none)* | Allow-list of host slugs for OpenRouter slots, e.g. `novita,fireworks,together,gmicloud` |
-| `OPENROUTER_SORT` | `price` | `price` \| `throughput` \| `latency` - how to pick among eligible hosts. `throughput` is a good choice for slower reasoning models |
-| `OPENROUTER_MAXPRICE` | *(none)* | Hard ceiling `"$in,$out"` per 1M tokens, e.g. `"2,6"` |
+| `OPENROUTER_IGNORE` | *(none)* | Deny-list of host slugs to avoid, e.g. `deepinfra,venice` |
+| `OPENROUTER_SORT` | `throughput` | `throughput` \| `price` \| `latency` - how to pick among eligible hosts. A slow host can run a review into the 600s call timeout, which is why speed is the default |
+| `OPENROUTER_MAXPRICE` | `3,10` | Hard ceiling `"in,out"` in USD per 1M tokens. A single value applies to both; `none` removes it, which dearer models need |
+| `OPENROUTER_MAXTOKENS` | `32000` | Output ceiling per review, reasoning included. A runaway backstop: a tight value can buy an empty review. `none` removes it |
 | `OPENROUTER_ZDR` | `true` | Zero-data-retention hosts only (on by default). Set `false` to allow non-ZDR hosts |
+| `OPENROUTER_DATA_COLLECTION` | `deny` | `allow` permits hosts that train on your prompts. Only for non-proprietary code |
 | `CONTEXT_BUDGET` | `600000` | Max characters of full changed-file content sent alongside the diff. Both Gemini and GLM have ~1M-token context, so this is a cost/latency guard rather than a context limit; the default fits every changed file in a normal PR. Raise or lower to taste |
-| `DIFF_MAX_CHARS` | `200000` | Character cap on the diff sent for review, truncated at a line boundary. A malformed, non-positive or over-15-digit value falls back to the default with a warning. A cap smaller than the diff's first line posts a "no review was produced" comment instead of reviewing nothing. Raising it is rarely the right fix: use `DIFF_EXCLUDE` or split the PR |
-| `CI_RUNNER` | *(unset - `ubuntu-latest`)* | Label of a self-hosted runner to run the review on, e.g. `pc-docker`, to take the minutes off GitHub's bill. Obeyed only when the repo is **private**; a public repo always gets `ubuntu-latest`, so a fork's pull request never runs on your machine. The runner needs `gh`, `jq`, `curl`, `base64` and `iconv`; the review fails loudly if one is missing |
+| `DIFF_MAX_CHARS` | `200000` | Character cap on the diff sent for review, truncated at a line boundary. A malformed, non-positive or over-15-digit value falls back to the default with a warning. A cap too small to hold the diff's first hunk posts a "no review was produced" comment instead of reviewing nothing. Raising it is rarely the right fix: use `DIFF_EXCLUDE` or split the PR |
+| `DIFF_EXCLUDE` | *(none)* | Comma-separated globs of paths to keep out of the review, e.g. `package-lock.json,*.lock`. `*` also matches `/`. The posted review says how many files were held back |
+| `CI_RUNNER` | *(unset - `ubuntu-latest`)* | Label of a self-hosted runner to run the review on, e.g. `pc-docker`, to take the minutes off GitHub's bill. Obeyed only when the repo is **private**; a public repo always gets `ubuntu-latest`, so a fork's pull request never runs on your machine. The runner needs `gh`, `jq`, `curl` (7.55 or later), `base64` and `iconv`; the review fails loudly if one is missing |
 | `GEMINI_API_KEY` | - | **Secret** for direct Gemini slots |
 | `OPENROUTER_API_KEY` | - | **Secret** for OpenRouter slots |
 
@@ -131,7 +137,7 @@ OpenRouter can route the same model to many hosts at wildly different prices, qu
 - **Ensure quality.** For open-weight models, some hosts serve lossy 4-bit (`fp4`)
   quantizations that miss bugs. Curate `OPENROUTER_HOSTS` to reputable `fp8`/full-precision hosts.
 - **Control cost.** `OPENROUTER_SORT=price` picks the cheapest eligible host; `OPENROUTER_MAXPRICE`
-  hard-caps it. Or `OPENROUTER_SORT=throughput` to prioritise speed.
+  hard-caps it. The default sort, `throughput`, prioritises speed.
 - **Redundancy.** Requests use `allow_fallbacks` and OpenRouter auto-skips hosts with recent
   errors, so no single host is a point of failure.
 
@@ -206,7 +212,7 @@ a tab, a line end, or `,` `:` `.` `!` `?` `;` after it. That is what keeps a com
 *discussing* `@review` from spending a paid round, and stops `@reviewer`, `@reviews` or
 `@review-bot` firing one.
 
-Three limitations follow from GitHub expressions having no regex, and are worth knowing:
+Limits of matching text rather than meaning, worth knowing:
 
 - **A fenced code block still fires.** Showing someone the command, flush left inside ```` ``` ````,
   spends a round — the fence lines are just newlines as far as the match is concerned.
@@ -215,7 +221,8 @@ Three limitations follow from GitHub expressions having no regex, and are worth 
   invocation needs meaning, not matching.
 - **Indented `@review` does not fire.** Inside a list item, a blockquote, or behind any leading
   whitespace, it is inert. Put it flush left.
-A fourth is a trigger-design choice rather than a matching limit:
+
+And one that is a trigger-design choice rather than a matching limit:
 
 - **Opening a draft PR fires a review**, because the trigger is on `opened`. Swap `opened` for
   `ready_for_review` in your caller if drafts should not be reviewed.
@@ -238,11 +245,14 @@ members, and collaborators** (the caller checks `author_association`). This stop
 triggering reviews - and spending your API credits or runner minutes - on public repos. The
 automatic review on PR open is unaffected.
 
-**No duplicate reviews, always green.** Runs for a single PR are serialised and never cancelled. If
+**No duplicate reviews.** Runs for a single PR are serialised, and a running review is never
+cancelled. GitHub keeps only one run waiting, so of several triggers in quick succession the newest
+waits and an older waiting one shows as cancelled. If
 the current commit was already reviewed and nothing new has been said since, a repeat trigger exits
 as a successful (green) check instead of posting again. So opening a PR and immediately commenting
-`@review` produces one review, not two, and the pipeline reads as a clean success throughout -
-while pushing a new commit or posting a substantive reply still triggers a fresh review.
+`@review` produces one review, not two - while pushing a new commit or posting a substantive reply still triggers a fresh review. If a model fails, its
+comment says why and the check stays green. The check goes red when GitHub's API fails, a review
+cannot be posted, or the runner lacks a tool.
 
 It deliberately does **not** review on every push or comment (that reviews half-finished work
 and adds noise). To change this, edit the caller's `on:` triggers: add `synchronize` to review

@@ -7,6 +7,38 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
 
 ## Unreleased
 
+### Fixed
+- **A review that cannot be posted now turns the check red.** The loop that waits for the reviewers
+  ignored their exit codes, so when GitHub refused the comment the run ended green: the review was
+  paid for, nobody saw it, and nothing said so. The run now fails and names the reviewer. A model
+  that fails is unchanged: it posts a notice with the cause and the check stays green.
+- **A long reply from a reasoning model is no longer thrown away.** The check for a closing think tag
+  read the reply through `printf | grep -q`. Over 64 KiB, grep exits first, printf dies of SIGPIPE and
+  `pipefail` reports "no match", so the review was dropped as cut off mid-thought. The `@review`
+  command check had the same flaw for very long comments. Both now use a here-string.
+- **An earlier mention of `@review <model>` no longer narrows the round.** A comment that said "I ran
+  @review glm last time" above a bare `@review` ran GLM only. The filter is now anchored to the start
+  of a line, as the command rule is.
+- **The reviewers are told the real CI status on a pull request event.** The run counted its own check,
+  which is always in progress, so the status could never be "passing" or "none".
+- **A Gemini reply in several parts is posted whole.** Only the first part was read.
+- **A `CONTEXT_BUDGET` with a leading zero** broke the advice given when a review is cut off.
+- **`setup.ps1` stops when a secret or variable cannot be set.** It printed "set" whatever `gh` said.
+
+### Documented
+- The README gave the wrong defaults for `OPENROUTER_SORT` (it is `throughput`) and
+  `OPENROUTER_MAXPRICE` (it is `3,10`), and left out `DIFF_EXCLUDE`, `GEMINI_THINKING`,
+  `OPENROUTER_IGNORE`, `OPENROUTER_MAXTOKENS` and `OPENROUTER_DATA_COLLECTION`. It also said that runs
+  are never cancelled; GitHub does cancel an older run that is still waiting.
+- The headings in this file now name the release that shipped each entry.
+
+### Repo only
+- The benchmark keeps its API keys off curl's command line, as `review.yml` does since v1.10.1, and
+  its job limit is long enough for a full run.
+- This repo's Dependabot caller moves from v1.7.0 to v1.10.1.
+
+## v1.10.1 (2026-12-16)
+
 ### Security
 - **The API keys no longer appear on curl's command line, or on disk.** Gemini's key travelled in
   the request URL (`?key=`) and OpenRouter's in a `-H` argument, so for the minutes a model call
@@ -20,6 +52,18 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   review into a misleading auth error. No caller change. Pinned by `tests/key_argv_test.sh` on
   the success and failure paths, mutation-tested.
 
+### CI
+- **The lint job no longer hangs on a big workflow script.** actionlint writes each `run:`
+  script into shellcheck's stdin pipe before starting shellcheck, so a script over the 64 KiB
+  pipe buffer blocks forever and the job dies at its timeout (seen with 1.7.7, reproduced with
+  1.7.12). `review.yml`'s main step was 65,451 bytes and the curl preflight above took it over.
+  actionlint now runs with `-shellcheck=`, and `tests/shellcheck_workflows.sh` does the same pass
+  from files: bash/sh steps only, `${{ }}` blanked, actionlint's exclusions plus SC2016. It
+  reports the same findings as actionlint did on main. Pinned by
+  `tests/shellcheck_workflows_test.sh`, mutation-tested. Repo CI only; no caller change.
+
+## v1.10.0 (2026-11-22)
+
 ### Added
 - **A consumer repo can run the review on its own runner.** The review job's `runs-on` is now
   `${{ (github.event.repository.private && vars.CI_RUNNER) || 'ubuntu-latest' }}`. A private
@@ -32,28 +76,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   silently; without `base64` or `iconv` the full-file context was silently empty). All of it is
   pinned by `tests/runner_test.sh`; `CI_RUNNER` is documented in the README.
 
-### CI
-- **The lint job no longer hangs on a big workflow script.** actionlint writes each `run:`
-  script into shellcheck's stdin pipe before starting shellcheck, so a script over the 64 KiB
-  pipe buffer blocks forever and the job dies at its timeout (seen with 1.7.7, reproduced with
-  1.7.12). `review.yml`'s main step was 65,451 bytes and the curl preflight above took it over.
-  actionlint now runs with `-shellcheck=`, and `tests/shellcheck_workflows.sh` does the same pass
-  from files: bash/sh steps only, `${{ }}` blanked, actionlint's exclusions plus SC2016. It
-  reports the same findings as actionlint did on main. Pinned by
-  `tests/shellcheck_workflows_test.sh`, mutation-tested. Repo CI only; no caller change.
-
-## v1.8.1 (unreleased)
-
-### Fixed
-- **A review that quotes the failure notice now counts as a review.** `already_reviewed()` left
-  out any comment whose body contained `⚠️ Could not generate review` anywhere. A genuine review
-  of a PR that changes `review.yml` quotes that string, so it was not counted, and a plain
-  `@review` on the same commit ran the slot again: one paid review wasted. The notice is now
-  known by its place, the first line of text under the header, the same test `own_review_sha()`
-  has used since #36. A real failure notice is still not counted. Pinned by
-  `tests/dedupe_test.sh`. Closes #37.
-
-## v1.8.0 (pending)
+## v1.9.0 (2026-11-16)
 
 ### Changed
 - **The reviewer prompt now lets a review loop end.** On a small tooling PR the loop ran nine
@@ -74,6 +97,17 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
     gets its own name and the list of files that changed since the commit it last reviewed. With
     no comparison available (a rebase), it treats all code as changed.
   Pinned by `tests/prompt_test.sh`. Measured on two test PRs; the PR has the result.
+
+### Fixed
+- **A review that quotes the failure notice now counts as a review.** `already_reviewed()` left
+  out any comment whose body contained `⚠️ Could not generate review` anywhere. A genuine review
+  of a PR that changes `review.yml` quotes that string, so it was not counted, and a plain
+  `@review` on the same commit ran the slot again: one paid review wasted. The notice is now
+  known by its place, the first line of text under the header, the same test `own_review_sha()`
+  has used since #36. A real failure notice is still not counted. Pinned by
+  `tests/dedupe_test.sh`. Closes #37.
+
+## v1.8.0 (2026-11-05)
 
 ### Added
 - **`DIFF_MAX_CHARS` repo Variable makes the diff size cap configurable.** It was a hardcoded
@@ -164,7 +198,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   exact-match assertion against the specific content a `DIFF_MAX_CHARS=100` cut on the test's
   fixture diff must produce.
 
-## v1.7.1 (pending)
+## v1.7.1 (not tagged; shipped in v1.8.0)
 
 ### Fixed
 - **A comment-triggered re-review could resolve the wrong commit.** On `marketing-os#51`, an
@@ -245,7 +279,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   near-certainty under real concurrency, not a rare edge case), the per-call version passed
   cleanly on all 40 runs.
 
-## v1.7.0 (pending)
+## v1.7.0 (2026-08-29)
 
 ### Changed
 - **The `@review` matcher moves out of the caller and into `review.yml`, so it ships via `@v1`.**
@@ -283,7 +317,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   `trigger_test.sh` now asserts they carry the same delimiter set, so the next divergence fails CI
   rather than reaching an invoice.
 
-## v1.6.2 (pending)
+## v1.6.2 (not tagged; shipped in v1.7.0)
 
 ### Fixed
 - **`@review!`, `@review?` and `@review;` now fire.** v1.6.1 justified the `,` `:` `.` delimiters by
@@ -345,7 +379,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   this — one asserting `contains()` is case-*sensitive*. It is not, per GitHub's documentation, so
   the behaviour is unchanged and only the wording was wrong.
 
-## v1.6.1 (pending)
+## v1.6.1 (not tagged; shipped in v1.7.0)
 
 ### Fixed
 - **The `@review` command is now anchored at both ends, not just the start.** `startsWith(body,
@@ -396,7 +430,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   than assumed — the code is right and the docs were stale, not the reverse. Also raised by
   `z-ai/glm-5.3-flash`.
 
-## v1.6.0 (pending)
+## v1.6.0 (2026-08-28)
 
 ### Changed
 - **The default GLM slot moves from `z-ai/glm-5.2` to `z-ai/glm-5.3-flash`.** 5.3-flash is the
@@ -417,7 +451,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
 
   Only affects repos that inherit the default. A repo pinning `REVIEWERS` keeps whatever it names.
 
-## v1.5.0 (pending)
+## v1.5.0 (2026-08-23)
 
 ### Fixed
 - **npm's lockfile was being sent to the model in full, on every dependency PR.** The full-file
@@ -496,7 +530,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   it to a SHA is precisely the failure the estate's Dependabot ignore rules exist to prevent.
 
 
-## v1.4.8 (pending)
+## v1.4.8 (2026-08-22)
 
 ### Added
 - **`GEMINI_THINKING`** — an optional reasoning budget for Gemini slots, in tokens (`-1` lets the
@@ -515,7 +549,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   reported figure in each review footer will rise on upgrade — the underlying spend does not
   change, it was always this.
 
-## v1.4.7 (pending)
+## v1.4.7 (2026-08-15)
 
 ### Fixed
 - **Reasoning models no longer publish their chain-of-thought into your pull requests.** `minimax-m3`
@@ -530,7 +564,7 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   findings you were billed for. The partial review is still posted — it has value — but now carries
   an explicit "this was cut off" banner. Fixed on both the OpenRouter and Gemini paths.
 
-## v1.4.6 (pending)
+## v1.4.6 (2026-07-31)
 
 ### Changed
 - **`setup.ps1 -Reviewers` now defaults to `"default"`**, which *deletes* the repo's `REVIEWERS`

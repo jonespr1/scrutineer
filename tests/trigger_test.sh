@@ -77,6 +77,13 @@ fires "$(printf 'like this:\n```\n@review\n```')" && ok "KNOWN - @review in a co
 fires "$(printf 'a\n  @review')"            && bad "indented @review fires - it should not" \
                                             || ok "KNOWN - indented @review is inert"
 
+# A comment bigger than the 64 KiB pipe buffer (non-ASCII text gets there within GitHub's 65,536
+# character limit). Read through `printf | grep -q` under pipefail, as the run block sets it, the
+# match was reported as "no match" and the command was silently ignored.
+if bash -c "set -uo pipefail; $SRC"$'\nis_review_command "$(cat)"' <<<"@review
+$(printf '日本語%.0s\n' $(seq 16000))"; then ok "a command in a very long comment fires"
+else bad "a command in a very long comment is ignored"; fi
+
 # The de-dupe in already_reviewed() decides what counts as a bare command rather than developer
 # activity, and it must carry the same delimiter set. These two have drifted twice, in opposite
 # directions - once silently skipping a requested round, once silently spending one.

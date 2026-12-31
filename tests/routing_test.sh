@@ -126,6 +126,19 @@ UNCLOSED='{"choices":[{"finish_reason":"length","message":{"content":"<mm:think>
 has    'unclosed think block: reports the limit'   "$UNCLOSED" 'finish_reason=length'
 hasnot 'unclosed think block: no reasoning posted' "$UNCLOSED" 'Let me analyze'
 
+# Long reasoning, then the review, over the 64 KiB pipe buffer. Read through `printf | grep -q`
+# under the pipefail that the run block sets, the closing tag was "not found" and the whole paid
+# review was thrown away. The body goes through a file: it is too large for the environment.
+python3 -c 'import json,sys; json.dump({"choices":[{"finish_reason":"stop","message":{"content":"<mm:think>hmm</mm:think>## Summary\nthe real review\n"+"x"*150000}}]}, open(sys.argv[1],"w"))' "$TMP/long.json"
+got="$(BODY="$TMP/long.json" bash -c '
+  set -uo pipefail
+  PROMPT="review this"; OPENROUTER_API_KEY="test-key"; SLOT_META=""
+  curl() { cat >/dev/null; cat "$BODY"; printf "\n__HTTP__200"; }
+  '"$SRC"'
+  call_openrouter "minimax/minimax-m3" 2>/dev/null' | head -c 400)"
+case "$got" in *'the real review'*) echo 'ok    a review over 64 KiB survives the think-block strip' ;;
+  *) printf 'FAIL  a review over 64 KiB survives the think-block strip\n        got=%s\n' "$got"; fails=1 ;; esac
+
 # A review that merely QUOTES a think tag (e.g. one reviewing this very code) must be left alone -
 # stripping to the last closing tag unconditionally would eat the review above it.
 QUOTED='{"choices":[{"finish_reason":"stop","message":{"content":"## Summary\nStrip `<mm:think>` blocks like </mm:think> here.\nkeep this line"}}]}'
