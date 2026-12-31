@@ -1,7 +1,7 @@
 # CI for scrutineer — the cross-vendor PR reviewer holds itself to the internal
 # standard. This repo is PowerShell + GitHub Actions (no npm), so instead of the
 # Node internal-ci caller it runs the checks that fit its content:
-#   secret-scan (gitleaks, full history) · actionlint · shellcheck · PSScriptAnalyzer.
+#   secret-scan (gitleaks, full history) · unit tests · actionlint · shellcheck · PSScriptAnalyzer.
 #
 # Third-party actions are SHA-pinned. persist-credentials:false on checkout.
 # The weekly schedule is a belt-and-braces full-history secret sweep; the diff
@@ -84,6 +84,10 @@ jobs:
         run: bash tests/runner_test.sh
       - name: 'API keys stay off curl argv and off disk (piped headers, curl >= 7.55)'
         run: bash tests/key_argv_test.sh
+      - name: 'Run outcome (CI status, reviewer filter, unposted reviews)'
+        run: bash tests/run_outcome_test.sh
+      - name: 'setup.ps1 (a failed secret or variable stops the run)'
+        run: bash tests/setup_test.sh
       - name: 'Workflow shellcheck pass (no 64 KiB actionlint hang)'
         run: bash tests/shellcheck_workflows_test.sh
 

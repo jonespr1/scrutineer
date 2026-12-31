@@ -2,8 +2,8 @@
 # Extends the full default ruleset and allowlists ONLY test fixtures/mocks, where
 # fake credentials live by design. Docs, source, config, and data stay fully
 # scanned — a real key (including a Stripe *test* key) pasted into a README or app
-# code is still caught. Specific verified historical false positives are pinned by
-# fingerprint in .gitleaksignore.
+# code is still caught. A specific verified false positive belongs in a .gitleaksignore,
+# pinned by fingerprint; there are none, so that file does not exist.
 #
 # NB: gitleaks 8.24.x (what gitleaks-action runs) applies only a SINGLE root
 # [allowlist] table; the [[allowlists]] array form is silently ignored (verified

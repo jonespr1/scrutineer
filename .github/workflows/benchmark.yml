@@ -35,7 +35,9 @@ jobs:
     permissions:
       contents: 'write'   # to commit results back to the branch
     runs-on: 'ubuntu-latest'
-    timeout-minutes: 30
+    # Calls run one at a time. The largest committed run took 73 minutes of model time for 10 models
+    # over 9 fixtures, so a full run of the manifest needs hours, not minutes.
+    timeout-minutes: 240
     steps:
       - uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
         with:
