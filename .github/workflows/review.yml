@@ -290,12 +290,16 @@ jobs:
           if [ -n "${HEAD_SHA:-}" ]; then
             # This run's own check is on the same commit on pull_request events, and it is always in
             # progress here. Counted, it would turn every "passing" and "none" into "pending".
+            # A cancelled check proves nothing either way: it is usually a run that a newer one replaced.
+            # Called "failing", it made every reviewer hunt for a cause, and one blamed a valid import.
+            # Called "passing", it would vouch for a suite that never finished. So it gives no signal.
             CI_STATE="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs" --paginate 2>/dev/null | jq -sr --arg own "/actions/runs/${GITHUB_RUN_ID:-none}/" '
               [.[] | (.check_runs // [])[] | select((.details_url // "") | contains($own) | not)] as $r
               | if ($r|length) == 0 then "none"
-                elif ($r|map(select(.conclusion=="failure" or .conclusion=="timed_out" or .conclusion=="cancelled"))|length) > 0 then "failing"
+                elif ($r|map(select(.conclusion=="failure" or .conclusion=="timed_out"))|length) > 0 then "failing"
                 elif ($r|map(select(.status!="completed"))|length) > 0 then "pending"
-                else "passing" end' 2>/dev/null || echo none)"
+                elif ($r|all(.conclusion=="success" or .conclusion=="neutral" or .conclusion=="skipped")) then "passing"
+                else "none" end' 2>/dev/null || echo none)"
             case "$CI_STATE" in passing|failing|pending|none) : ;; *) CI_STATE="none" ;; esac
           fi
 

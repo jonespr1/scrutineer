@@ -36,6 +36,13 @@ eq "CI: this run's own check does not hide a passing suite" "$(ci "[$OWN,$PASS]"
 eq "CI: this run's own check alone is no signal"            "$(ci "[$OWN]")" none
 eq "CI: another run in progress is pending"                 "$(ci "[$OWN,$PASS,$OTHER]")" pending
 eq "CI: a failure is failing"                               "$(ci "[$OWN,$PASS,$FAILED]")" failing
+CANCELLED='{"status":"completed","conclusion":"cancelled","details_url":"https://github.com/o/r/actions/runs/5/job/6"}'
+SKIPPED='{"status":"completed","conclusion":"skipped","details_url":"https://github.com/o/r/actions/runs/5/job/7"}'
+eq "CI: a cancelled check is neither failing nor passing"   "$(ci "[$OWN,$PASS,$CANCELLED]")" none
+eq "CI: a cancelled check alone is no signal"               "$(ci "[$OWN,$CANCELLED]")" none
+eq "CI: a cancelled check does not hide unfinished ones"    "$(ci "[$OWN,$CANCELLED,$OTHER]")" pending
+eq "CI: a cancelled check does not hide a failure"          "$(ci "[$OWN,$CANCELLED,$FAILED]")" failing
+eq "CI: a skipped check does not stop a pass"               "$(ci "[$OWN,$PASS,$SKIPPED]")" passing
 eq "CI: a check with no details_url still counts"           "$(ci '[{"status":"completed","conclusion":"success"}]')" passing
 
 # --- Reviewer filter ---------------------------------------------------------------------------

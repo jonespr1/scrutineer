@@ -21,6 +21,9 @@ Entries below v1.4.6 were not backfilled when this file was resumed; the git his
   of a line, as the command rule is.
 - **The reviewers are told the real CI status on a pull request event.** The run counted its own check,
   which is always in progress, so the status could never be "passing" or "none".
+- **A cancelled check is no longer reported to the reviewers as failing CI.** A run that a newer one
+  replaced made all three reviewers treat CI as red, and one blamed a valid import. A cancelled check
+  now gives no signal, unless another check is failing or unfinished.
 - **A Gemini reply in several parts is posted whole.** Only the first part was read.
 - **A `CONTEXT_BUDGET` with a leading zero** broke the advice given when a review is cut off.
 - **`setup.ps1` stops when a secret or variable cannot be set.** It printed "set" whatever `gh` said.
