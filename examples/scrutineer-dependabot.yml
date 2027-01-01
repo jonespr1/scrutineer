@@ -3,6 +3,13 @@
 # its scrutineer.yml. Policy: standards/devops.md rule 22 - every dependency PR,
 # Dependabot's included, merges only once Scrutineer is clear on its current head.
 #
+# FOR PRIVATE REPOS. Since 2 December 2026 GitHub blocks pull_request_target by
+# default in public repos: the run ends in startup_failure, with no job and no
+# check on the PR. That is why jonespr1/scrutineer, which is public, keeps this
+# file as an example and does not run it. In a public repo, comment "@review" on
+# the Dependabot PR, or allow the event with an Actions policy (check that the
+# policy does not then block your other triggers).
+#
 # Why this is a sibling and not a change to scrutineer.yml:
 #
 # scrutineer.yml skips bot-authored PRs, and it cannot simply stop skipping them.
